@@ -1,4 +1,8 @@
+import 'dart:developer';
+
 import 'package:flutter/material.dart';
+import 'package:hive/hive.dart';
+import 'package:netpospricechecker/app_constants/hive_boxes.dart';
 import 'package:netpospricechecker/app_constants/images_paths.dart';
 import 'package:netpospricechecker/app_constants/strings.dart';
 import 'package:netpospricechecker/core/routes_manager.dart';
@@ -272,31 +276,56 @@ class _SharedFolderConfigScreenState extends State<SharedFolderConfigScreen> {
                                         child: SizedBox(
                                           width: 250,
                                           child: ButtonWidget(
-                                              onPressed: () async {
-                                                if (_formKey.currentState!
-                                                    .validate()) {
-                                                  bool isUrlValid = await context
-                                                      .read<
-                                                          UserValidationViewModel>()
-                                                      .validateBaseUrl(
-                                                          "${_baseUrlController
-                                                              .text}:${_portController.text}");
-                                                  if (isUrlValid &&
-                                                      context.mounted) {
-                                                    // Navigator.pushReplacementNamed(
-                                                    //     context,
-                                                    //     Routes.priceCheckerScreen);
-                                                    // Navigator.popUntil(context,
-                                                    //     (route) => route.isFirst);
-                                                    Navigator
-                                                        .pushNamedAndRemoveUntil(
-                                                            context,
-                                                            Routes
-                                                                .priceCheckerScreen,
-                                                            (route) => false);
-                                                  }
-                                                }
-                                              },
+                                            onPressed: () async {
+
+                                              if (_formKey.currentState!.validate()) {
+                                            
+                                                String fullUrl = "${_baseUrlController.text.trim()}:${_portController.text.trim()}";
+
+                                                bool isUrlValid = await context.read<UserValidationViewModel>().validateBaseUrl(fullUrl);
+
+                                                if (isUrlValid && context.mounted) {
+
+                                                  final box = Hive.box(HiveBoxes.authenticationBox);
+
+                                                  await box.put(HiveBoxes.isConfiguredKey, true);
+                                                  await box.put(HiveBoxes.urlBoxKey, fullUrl);
+
+
+
+                                                  Navigator.pushNamedAndRemoveUntil(
+                                                    context,
+                                                    Routes.priceCheckerScreen,
+                                                    (route) => false,
+                                                  );
+                                                } 
+                                              }
+                                            },
+                                              // onPressed: () async {
+                                              //   if (_formKey.currentState!
+                                              //       .validate()) {
+                                              //     bool isUrlValid = await context
+                                              //         .read<
+                                              //             UserValidationViewModel>()
+                                              //         .validateBaseUrl(
+                                              //             "${_baseUrlController
+                                              //                 .text}:${_portController.text}");
+                                              //     if (isUrlValid &&
+                                              //         context.mounted) {
+                                              //       // Navigator.pushReplacementNamed(
+                                              //       //     context,
+                                              //       //     Routes.priceCheckerScreen);
+                                              //       // Navigator.popUntil(context,
+                                              //       //     (route) => route.isFirst);
+                                              //       Navigator
+                                              //           .pushNamedAndRemoveUntil(
+                                              //               context,
+                                              //               Routes
+                                              //                   .priceCheckerScreen,
+                                              //               (route) => false);
+                                              //     }
+                                              //   }
+                                              // },
                                               buttonTextWidget: const TextWidget(
                                                 txt: AppConstantsStrings.textSave,
                                                 color: Colors.white,

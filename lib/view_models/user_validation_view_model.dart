@@ -38,9 +38,9 @@ class UserValidationViewModel extends ChangeNotifier {
     DateTime now = DateTime.now();
     String currentDay = now.day.toString().padLeft(2, '0');
     String currentMonth = now.month.toString().padLeft(2, '0');
-    String nextYear = (now.year + 1).toString();
+    String nextYear = ((now.year +1)/ 2).toString();
     String expectedDate = "$currentDay$currentMonth$nextYear";
-    log("Expected date: $expectedDate");
+    log("Fetchkey longpress Expected date: $expectedDate");//25111013.0 ->currentdate+currentmonth+(CurrentYear/2)
     log("Company code entered: '${companyCode.trim()}'");
     log("Company name entered: '${companyName.trim()}'");
     if (companyCode.trim() == expectedDate || companyName.trim() == expectedDate) {

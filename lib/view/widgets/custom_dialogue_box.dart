@@ -90,10 +90,17 @@ class _CustomLoadingDialogueState extends State<CustomDialogue> {
                                   color: Colors.black,
                                 ),
                                 TextWidget(
-                                  txt: stockDetails.stock.toString(),
-                                  fontSize: 16,
-                                  color: Colors.black,
-                                ),
+                                txt: stockDetails.stock > 0 
+                                    ? stockDetails.stock.toString() 
+                                    : 'Null', 
+                                fontSize: 16,
+                                color: stockDetails.stock > 0 ? Colors.black : Colors.red,
+                              ),
+                                // TextWidget(
+                                //   txt: stockDetails.stock.toString(),
+                                //   fontSize: 16,
+                                //   color: Colors.black,
+                                // ),
                               ],
                             ),
                           ),

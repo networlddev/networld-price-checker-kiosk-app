@@ -210,7 +210,6 @@ class UserValidationScreen extends StatelessWidget {
                                         width: 200,
                                         child: GestureDetector(
                                           onLongPress: () {
-                                            log("longpress tap detected!"); 
                                             
                                              bool isValid = context
                                               .read<UserValidationViewModel>()

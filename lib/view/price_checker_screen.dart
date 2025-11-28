@@ -310,28 +310,43 @@ class _PriceCheckerScreenState extends State<PriceCheckerScreen> {
                           Expanded(
                             child: Column(
                               children: [
-                                PriceTagContainer(
-                                  height: size.height * 0.6,
-                                  width: size.width * 0.6,
-                                  widget: isLoading
-                                      ? const Center(
-                                          child: CircularProgressIndicator(
-                                            color: Colors.blue,
+                                InkWell(
+                                  onDoubleTap: () {
+                                      setState(() {
+                                        showDetails = !showDetails;
+                                      });
+                                      Future.delayed(const Duration(seconds: 3),
+                                          () {
+                                        if (showDetails) {
+                                          setState(() {
+                                            showDetails = false;
+                                          });
+                                        }
+                                      });
+                                    },
+                                  child: PriceTagContainer(
+                                    height: size.height * 0.6,
+                                    width: size.width * 0.6,
+                                    widget: isLoading
+                                        ? const Center(
+                                            child: CircularProgressIndicator(
+                                              color: Colors.blue,
+                                            ),
+                                          )
+                                        : Container(
+                                            height: size.height * 0.4,
+                                            width: size.width * 0.4,
+                                            //  color: Colors.amber,
+                                            child: Center(
+                                              child: formattedPrice.isEmpty
+                                                  ? const SizedBox()
+                                                  : FittedBox(
+                                                      child: PriceText(
+                                                          formattedPrice),
+                                                    ),
+                                            ),
                                           ),
-                                        )
-                                      : Container(
-                                          height: size.height * 0.4,
-                                          width: size.width * 0.4,
-                                          //  color: Colors.amber,
-                                          child: Center(
-                                            child: formattedPrice.isEmpty
-                                                ? const SizedBox()
-                                                : FittedBox(
-                                                    child: PriceText(
-                                                        formattedPrice),
-                                                  ),
-                                          ),
-                                        ),
+                                  ),
                                 ),
                                 TextWidget(
                                   txt: description,

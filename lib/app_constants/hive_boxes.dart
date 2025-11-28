@@ -6,6 +6,8 @@ class HiveBoxes {
   static const urlBox = "url";
   static const expiryDateBox = "expiray_box";
 
+  static const isConfiguredKey = "is_app_configured";
+
   //Keys Name
   static const authenticationBoxKey = "authentication_box_key";
   static const urlBoxKey = "url_key";

@@ -37,10 +37,13 @@ class UserValidationViewModel extends ChangeNotifier {
     bool validateDoubleTapNavigation(String companyCode, String companyName) {
     DateTime now = DateTime.now();
     String currentDay = now.day.toString().padLeft(2, '0');
-    String currentMonth = now.month.toString().padLeft(2, '0');
-    String nextYear = ((now.year +1)/ 2).toString();
-    String expectedDate = "$currentDay$currentMonth$nextYear";
-    log("Fetchkey longpress Expected date: $expectedDate");//25111013.0 ->currentdate+currentmonth+(CurrentYear/2)
+    String currentMonth = ( now.month + 1 ).toString().padLeft(2, '0');
+    String currentYear = now.year.toString().padLeft(2, '0');
+     String expectedDate = "$currentYear$currentDay$currentMonth";
+    // String nextYear = ((now.year +1)/ 2).toString();    
+    // String expectedDate = "$currentDay$currentMonth$nextYear";
+    // log("Fetchkey longpress Expected date: $expectedDate");//25111013.0 ->currentdate+currentmonth+(CurrentYear/2)
+    log("Fetchkey longpress Expected date: $expectedDate");//20261703
     log("Company code entered: '${companyCode.trim()}'");
     log("Company name entered: '${companyName.trim()}'");
     if (companyCode.trim() == expectedDate || companyName.trim() == expectedDate) {

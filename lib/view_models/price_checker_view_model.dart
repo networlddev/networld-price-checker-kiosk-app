@@ -1,7 +1,10 @@
+import 'dart:typed_data';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:http/http.dart' as http;
+import '../core/utils/scan_diagnostics.dart';
 import 'package:hive/hive.dart';
 import 'package:netpospricechecker/app_constants/hive_boxes.dart';
 import 'package:netpospricechecker/app_constants/images_paths.dart';
@@ -16,8 +19,13 @@ import 'package:netpospricechecker/models/product_details.dart';
 import 'package:netpospricechecker/models/stock_details.dart';
 
 import '../core/utils/toast_utility.dart';
+import '../core/utils/company_logo_controller.dart';
 
 class PriceCheckerViewModel extends ChangeNotifier {
+  PriceCheckerViewModel({http.Client? apiClient}) : _apiClient = apiClient;
+  final http.Client? _apiClient;
+  int _scanGeneration = 0;
+  bool _disposed = false;
   bool _isLoading = false;
   ProductDetails? productDetails;
   String productName = "";
@@ -30,6 +38,8 @@ class PriceCheckerViewModel extends ChangeNotifier {
   List<Item>? images;
   Timer? imagesTimer;
   bool showImages = false;
+  int advertisementIndex = -1;
+  bool _idlePaused = false;
   bool imagesFetched = false;
   String status = '0';
   String decimalState = "2";
@@ -59,26 +69,53 @@ class PriceCheckerViewModel extends ChangeNotifier {
           if (result.item != null) {
             if (result.item!.isNotEmpty) {
               images = result.item;
-              print("runnnig ====>> ${images!.length}");
               notifyListeners();
             }
           }
         }
         imagesFetched = true;
-      } catch (e) {}
+      } catch (e) {
+        /* Retain the existing adverts when the server is unavailable. */
+      }
 
-   try{   final CompanyLogoState resultForDecimalState =
-          await APIService.callGetRequest(
-        "$url${ApiUrls.priceCheckerUrl}ParamDecimalCount",
-        CreateObject.companyLogo,
-        isPriceCheckerUrl: true,
-        isValidationUrl: false,
-      );
+      try {
+        final CompanyLogoState resultForDecimalState =
+            await APIService.callGetRequest(
+          "$url${ApiUrls.priceCheckerUrl}ParamDecimalCount",
+          CreateObject.companyLogo,
+          isPriceCheckerUrl: true,
+          isValidationUrl: false,
+        );
 
-      if (resultForDecimalState.state != null) {
-        decimalState = resultForDecimalState.state!;
-      }}catch(e){}
+        if (resultForDecimalState.state != null) {
+          decimalState = resultForDecimalState.state!;
+        }
+      } catch (e) {
+        /* Retain the configured decimal precision on a failed refresh. */
+      }
     }
+  }
+
+  Future<CompanyLogoSnapshot?> readCachedCompanyLogo() async {
+    final box = Hive.box(HiveBoxes.urlBox);
+    final saved = box.get('company_logo_cache_v1');
+    if (saved is! Map ||
+        saved['shop'] != box.get(HiveBoxes.urlBoxKey) ||
+        saved['source'] is! String) {
+      return null;
+    }
+    final data = saved['bytes'];
+    return CompanyLogoSnapshot(saved['source'] as String,
+        data is List ? Uint8List.fromList(data.cast<int>()) : null);
+  }
+
+  Future<void> saveCachedCompanyLogo(CompanyLogoSnapshot logo) async {
+    final box = Hive.box(HiveBoxes.urlBox);
+    await box.put('company_logo_cache_v1', {
+      'shop': box.get(HiveBoxes.urlBoxKey),
+      'source': logo.source,
+      'bytes': logo.bytes
+    });
   }
 
   Future<String?> fetchCompanyImageStatus() async {
@@ -95,86 +132,139 @@ class PriceCheckerViewModel extends ChangeNotifier {
       if (resultForCompanyLogo.state == "1") {
         return ImagesPath.networldHomePageLogo;
       } else {
-        return ImagesPath.networldHomePageLogo;
+        return ImagesPath.getCustomerImagePath();
       }
     }
     return null;
   }
 
   Future<void> checkPrice(String barcode) async {
-    var url = Hive.box(HiveBoxes.urlBox).get(HiveBoxes.urlBoxKey);
-    var requestUrlPriceChecker = "$url${ApiUrls.priceCheckerUrl}$barcode";
-    //  var requestUrlPriceChecker = "http://192.168.0.250:1004${ApiUrls.priceCheckerUrl}$barcode";
-    final dynamic result = await APIService.callGetRequest(
-      requestUrlPriceChecker,
-      CreateObject.priceChecker,
-      isPriceCheckerUrl: true,
-    );
-
+    final generation = ++_scanGeneration;
+    clearScannedValue();
+    final url = Hive.box(HiveBoxes.urlBox).get(HiveBoxes.urlBoxKey);
+    final encodedBarcode = Uri.encodeComponent(barcode);
+    ScanDiagnostics.begin(
+        barcode, "$url${ApiUrls.priceCheckerUrl}$encodedBarcode");
+    final result = await APIService.callGetRequest(
+        "$url${ApiUrls.priceCheckerUrl}$encodedBarcode",
+        CreateObject.priceChecker,
+        isPriceCheckerUrl: true,
+        client: _apiClient, onResponse: (status, body) {
+      if (!_disposed && generation == _scanGeneration) {
+        ScanDiagnostics.response(status, body);
+      }
+    });
+    if (_disposed || generation != _scanGeneration) return;
     if (result == null) {
-      await configureTts();
-      speakText(AppConstantsStrings.itemNotFound);
-      ToastUtility.show(AppConstantsStrings.itemNotFound, ToastType.error);
-      clearScannedValue();
+      ToastUtility.show('${AppConstantsStrings.itemNotFound} Barcode: $barcode',
+          ToastType.error);
+      unawaited(_announce(AppConstantsStrings.itemNotFound, generation));
       return;
-    } else if (result != null && result is String) {
-      await configureTts();
-      speakText(result);
+    }
+    if (result is String) {
+      ScanDiagnostics.failure(result);
       ToastUtility.show(result, ToastType.error);
       showReconfigureDialog = true;
-      clearScannedValue();
+      notifyListeners();
+      unawaited(_announce(result, generation));
       return;
     }
-
-    String? name = extractName(result.name!);
-    productDetails = result;
-
-    price =
-        Utility.formatPrice(result.salesPrice!.toString(), state: decimalState);
-    //salesPrice
-    var requestUrlProductDetails = "$url${ApiUrls.stockDetailsUrl}$barcode";
-    final StockDetails? stock = await APIService.callGetRequest(
-      requestUrlProductDetails,
-      CreateObject.stockDetails,
-      isPriceCheckerUrl: true,
-    );
-
-    if (stock != null && productDetails != null) {
-      stockDetails = stock;
-      productName = name!;
-      description = productDetails?.description ?? "";
-      this.barcode = barcode;
+    if (result is! ProductDetails ||
+        result.name == null ||
+        result.salesPrice == null ||
+        !result.salesPrice!.isFinite) {
+      ToastUtility.show(
+          'The item response has no valid name or price. Barcode: $barcode',
+          ToastType.error);
+      return;
     }
-
+    // Publish the valid price before the optional, separate stock request.
+    productDetails = result;
+    productName = extractName(result.name!) ?? result.name!;
+    description = result.description ?? '';
+    this.barcode = barcode;
+    price =
+        Utility.formatPrice(result.salesPrice.toString(), state: decimalState);
     handleBarcodeScan();
-    handleAdsImage(true);
-    notifyListeners();
-    String textToSpeak = Utility.formatTextToSpeech(
-        result.salesPrice.toString(),
-        state: decimalState);
-    await configureTts();
-    speakText(textToSpeak);
+    unawaited(_loadStock(
+        "$url${ApiUrls.stockDetailsUrl}$encodedBarcode", barcode, generation));
+    unawaited(_announce(
+        Utility.formatTextToSpeech(result.salesPrice.toString(),
+            state: decimalState),
+        generation));
+  }
+
+  Future<void> _loadStock(
+      String url, String scannedBarcode, int generation) async {
+    final stock = await APIService.callGetRequest(
+        url, CreateObject.stockDetails,
+        isPriceCheckerUrl: true,
+        client: _apiClient,
+        timeout: const Duration(seconds: 5));
+    if (_disposed ||
+        generation != _scanGeneration ||
+        productDetails == null ||
+        barcode != scannedBarcode) {
+      return;
+    }
+    if (stock is StockDetails) {
+      stockDetails = stock;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _announce(String text, int generation) async {
+    try {
+      await configureTts().timeout(const Duration(seconds: 3));
+      if (!_disposed && generation == _scanGeneration) speakText(text);
+    } catch (_) {/* Voice availability must not prevent showing the price. */}
+  }
+
+  List<Item> get advertisements => (images ?? <Item>[])
+      .where((item) => item.imageUri?.trim().isNotEmpty ?? false)
+      .toList();
+
+  void pauseIdleCycle() {
+    _idlePaused = true;
+    timer?.cancel();
+    imagesTimer?.cancel();
+  }
+
+  void resumeIdleCycle() {
+    _idlePaused = false;
+    recordActivity();
   }
 
   void handleBarcodeScan() {
-    if (timer != null) {
-      timer!.cancel();
-    }
-
-    timer = Timer(const Duration(seconds: 10), clearScannedValue);
+    showImages = false;
+    recordActivity();
+    notifyListeners();
   }
 
   void handleAdsImage(bool hideImages) {
-    if (imagesTimer != null) {
-      imagesTimer!.cancel();
-    }
-    if (hideImages) {
-      showImages = false;
-      notifyListeners();
-    }
-    imagesTimer = Timer(const Duration(seconds: 12), () {
-      showImages = !showImages;
-      notifyListeners();
+    if (hideImages) showImages = false;
+    resumeIdleCycle();
+  }
+
+  void recordActivity() {
+    timer?.cancel();
+    imagesTimer?.cancel();
+    if (_idlePaused) return;
+    final showingItem =
+        !showImages && productDetails != null && barcode.isNotEmpty;
+    imagesTimer = Timer(Duration(seconds: showingItem ? 9 : 5), () {
+      if (showImages) {
+        showImages = false;
+        notifyListeners();
+      } else {
+        final ads = advertisements;
+        showImages = ads.isNotEmpty;
+        if (showImages) {
+          advertisementIndex = (advertisementIndex + 1) % ads.length;
+        }
+        clearScannedValue();
+      }
+      recordActivity();
     });
   }
 
@@ -194,7 +284,9 @@ class PriceCheckerViewModel extends ChangeNotifier {
   }
 
   void speakText(String text) async {
-    await flutterTts.speak(text);
+    try {
+      await flutterTts.speak(text);
+    } catch (_) {/* Keep scanning available when voice is unavailable. */}
   }
 
   void stopSpeaking() async {
@@ -208,5 +300,14 @@ class PriceCheckerViewModel extends ChangeNotifier {
       return name;
     }
     return null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _scanGeneration++;
+    timer?.cancel();
+    imagesTimer?.cancel();
+    super.dispose();
   }
 }

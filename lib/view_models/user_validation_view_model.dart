@@ -34,20 +34,16 @@ class UserValidationViewModel extends ChangeNotifier {
   }
 
   bool get isLoading => _isLoading;
-    bool validateDoubleTapNavigation(String companyCode, String companyName) {
+  bool validateDoubleTapNavigation(String companyCode, String companyName) {
     DateTime now = DateTime.now();
     String currentDay = now.day.toString().padLeft(2, '0');
-    String currentMonth = ( now.month + 1 ).toString().padLeft(2, '0');
+    String currentMonth = (now.month + 1).toString().padLeft(2, '0');
     String currentYear = now.year.toString().padLeft(2, '0');
-     String expectedDate = "$currentYear$currentDay$currentMonth";
-    // String nextYear = ((now.year +1)/ 2).toString();    
+    String expectedDate = "$currentYear$currentDay$currentMonth";
+    // String nextYear = ((now.year +1)/ 2).toString();
     // String expectedDate = "$currentDay$currentMonth$nextYear";
-    // log("Fetchkey longpress Expected date: $expectedDate");//25111013.0 ->currentdate+currentmonth+(CurrentYear/2)
-    log("Fetchkey longpress Expected date: $expectedDate");//20261703
-    log("Company code entered: '${companyCode.trim()}'");
-    log("Company name entered: '${companyName.trim()}'");
-    if (companyCode.trim() == expectedDate || companyName.trim() == expectedDate) {
-     
+    if (companyCode.trim() == expectedDate ||
+        companyName.trim() == expectedDate) {
       companyNameState = companyName.trim();
       setSendFetchKeyButton(true);
       setSendRequestButton(false);
@@ -55,6 +51,7 @@ class UserValidationViewModel extends ChangeNotifier {
     }
     return false;
   }
+
   Future<void> validateUser(
     String customerCode,
     String companyName,
@@ -68,9 +65,9 @@ class UserValidationViewModel extends ChangeNotifier {
     PackageInfo packageInfo = await PackageInfo.fromPlatform();
     String lastFourCharacters = Utility.getLastFourCharacters(qrCodeProductKey);
     String productKey = Utility.convertIpAddress(qrCodeProductKey);
-        UserDeviceInformation? userDeviceInformation =
+    UserDeviceInformation? userDeviceInformation =
         await Utility.getUserDeviceInformation();
-String activationFormatModelNumber = Utility.convertIntoActivationFormat(
+    String activationFormatModelNumber = Utility.convertIntoActivationFormat(
         userDeviceInformation!.userDeviceId,
         sdk: userDeviceInformation.deviceSdk);
 
@@ -139,9 +136,9 @@ String activationFormatModelNumber = Utility.convertIntoActivationFormat(
     PackageInfo packageInfo = await PackageInfo.fromPlatform();
     String lastFourCharacters = Utility.getLastFourCharacters(qrCodeProductKey);
     String productKey = Utility.convertIpAddress(qrCodeProductKey);
-     UserDeviceInformation? userDeviceInformation =
+    UserDeviceInformation? userDeviceInformation =
         await Utility.getUserDeviceInformation();
-String activationFormatModelNumber = Utility.convertIntoActivationFormat(
+    String activationFormatModelNumber = Utility.convertIntoActivationFormat(
         userDeviceInformation!.userDeviceId,
         sdk: userDeviceInformation.deviceSdk);
     // setLoading(true);
@@ -216,7 +213,7 @@ String activationFormatModelNumber = Utility.convertIntoActivationFormat(
         isValidationUrl: true);
     if (validationModel != null) {
       Hive.box(HiveBoxes.urlBox).put(HiveBoxes.urlBoxKey, "http://$url");
-    
+
       setLoading(false);
 
       return true;

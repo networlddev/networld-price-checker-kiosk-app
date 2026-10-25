@@ -1,527 +1,277 @@
-import 'package:barcode/barcode.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/svg.dart';
-import 'package:hive/hive.dart';
-import 'package:netpospricechecker/app_constants/hive_boxes.dart';
+import 'package:netpospricechecker/core/utils/company_logo_controller.dart';
 import 'package:netpospricechecker/app_constants/images_paths.dart';
-import 'package:netpospricechecker/core/utils/toast_utility.dart';
-import 'package:netpospricechecker/main.dart';
-import 'package:netpospricechecker/models/images_model.dart';
-import 'package:netpospricechecker/models/product_details.dart';
 import 'package:netpospricechecker/view/widgets/custom_dialogue_box.dart';
-import 'package:netpospricechecker/view/widgets/image_slider_widget.dart';
-import 'package:netpospricechecker/view/widgets/price_checker_container_widget.dart';
-import 'package:netpospricechecker/view/widgets/text_widget.dart';
-import 'package:netpospricechecker/view/widgets/textfield_widget.dart';
+import 'package:netpospricechecker/view/widgets/price_checker_dashboard.dart';
+import 'package:netpospricechecker/view/widgets/scan_visual.dart';
+import 'package:netpospricechecker/view/widgets/stock_information_dialog.dart';
 import 'package:netpospricechecker/view_models/price_checker_view_model.dart';
 import 'package:provider/provider.dart';
 
 class PriceCheckerScreen extends StatefulWidget {
   const PriceCheckerScreen({super.key});
-
   @override
   State<PriceCheckerScreen> createState() => _PriceCheckerScreenState();
 }
 
-class _PriceCheckerScreenState extends State<PriceCheckerScreen> {
-  bool showDetails = false;
-  bool showAds = false;
-  String status = '';
-  String formattedPrice = "";
-
-  List<Item>? imgList = [];
-  final TextEditingController _barcodeController = TextEditingController();
-  final FocusNode _barcodeFocusNode = FocusNode();
-  final TextEditingController reconfigDialogController =
-      TextEditingController();
-  final GlobalKey<FormState> reConfigForm = GlobalKey<FormState>();
-  bool isDialogShown = false;
+class _PriceCheckerScreenState extends State<PriceCheckerScreen>
+    with WidgetsBindingObserver {
+  final _barcodeController = TextEditingController();
+  final _barcodeFocus = FocusNode(debugLabel: 'Barcode scanner');
+  final _reconfigureController = TextEditingController();
+  final _reconfigureForm = GlobalKey<FormState>();
+  late PriceCheckerViewModel _model;
+  late CompanyLogoController _logo;
+  Timer? _logoTimer;
+  bool _dialogOpen = false;
+  bool _checking = false;
+  String? _queuedBarcode;
 
   @override
   void initState() {
-    context.read<PriceCheckerViewModel>().handleAdsImage(false);
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _model = context.read<PriceCheckerViewModel>();
+    _model.addListener(_onModelChanged);
+    _logo = CompanyLogoController(
+        resolveSource: _model.fetchCompanyImageStatus,
+        readCache: _model.readCachedCompanyLogo,
+        saveCache: _model.saveCachedCompanyLogo);
+    unawaited(_logo.initialize());
+    _startLogoChecks();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _model.handleAdsImage(false);
+      _model.fetchImages();
+      _focusScanner();
+    });
   }
 
+  void _startLogoChecks() {
+    _logoTimer?.cancel();
+    _logoTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      unawaited(_logo.refresh());
+    });
+  }
 
+  void _focusScanner() {
+    if (!mounted || _dialogOpen) return;
+    _barcodeFocus.requestFocus();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_logo.refresh());
+      _startLogoChecks();
+      if (!_checking && !_dialogOpen) _model.resumeIdleCycle();
+      _focusScanner();
+    } else {
+      _logoTimer?.cancel();
+      _model.pauseIdleCycle();
+    }
+  }
+
+  void _onModelChanged() {
+    if (!_model.showReconfigureDialog || _dialogOpen || !mounted) return;
+    _dialogOpen = true;
+    _model.pauseIdleCycle();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        await showTextFieldDialogue(
+            context,
+            _reconfigureForm,
+            _reconfigureController,
+            'Server not responding. Enter the support password to reconfigure the price checker.',
+            title: 'Reconfigure',
+            hintText: 'Password',
+            positiveButtonText: 'Re-config',
+            negativeButtonText: 'Cancel');
+      } finally {
+        _model.showReconfigureDialog = false;
+        _dialogOpen = false;
+        _model.resumeIdleCycle();
+        _reconfigureController.clear();
+        _focusScanner();
+      }
+    });
+  }
+
+  void _barcodeChanged(String value) {
+    if (!value.contains('\n') && !value.contains('\r')) return;
+    _barcodeController.clear();
+    for (final code
+        in value.split(RegExp(r'[\r\n]+')).where((s) => s.trim().isNotEmpty)) {
+      _lookup(code.trim());
+    }
+  }
+
+  Future<void> _lookup(String code) async {
+    if (code.isEmpty || _dialogOpen) return;
+    _barcodeController.clear();
+    if (_checking) {
+      _queuedBarcode = code;
+      return;
+    }
+    _model.pauseIdleCycle();
+    _model.handleBarcodeScan();
+    setState(() => _checking = true);
+    try {
+      await _model.checkPrice(code);
+    } catch (_) {
+      _model.clearScannedValue();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content:
+                Text('Unable to check this item. Please try scanning again.')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _checking = false);
+        _model.resumeIdleCycle();
+        final next = _queuedBarcode;
+        _queuedBarcode = null;
+        if (next != null) {
+          _lookup(next);
+        } else {
+          _focusScanner();
+        }
+      }
+    }
+  }
+
+  Future<void> _showStock() async {
+    if (_dialogOpen) return;
+    _dialogOpen = true;
+    _model.pauseIdleCycle();
+    try {
+      await showDialog<void>(
+          context: context,
+          builder: (_) => StockInformationDialog(stock: _model.stockDetails));
+    } finally {
+      _dialogOpen = false;
+      _model.resumeIdleCycle();
+      _focusScanner();
+    }
+  }
+
+  Future<void> _refresh() async {
+    await _logo.refresh();
+    await _model.refreshData();
+    _focusScanner();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _logoTimer?.cancel();
+    _logo.dispose();
+    _model.removeListener(_onModelChanged);
+    _model.pauseIdleCycle();
+    _barcodeController.dispose();
+    _barcodeFocus.dispose();
+    _reconfigureController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    var size = MediaQuery.sizeOf(context);
-
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
-    var priceCheckerViewModel = context.watch<PriceCheckerViewModel>();
-    context.read<PriceCheckerViewModel>().fetchImages();
-
-    bool isLoading = priceCheckerViewModel.isLoading;
-    ProductDetails? productDetails = priceCheckerViewModel.productDetails;
-    var productName = priceCheckerViewModel.productName;
-    var barcode = priceCheckerViewModel.barcode;
-    var description = priceCheckerViewModel.description;
-
-    imgList = priceCheckerViewModel.images;
-    showAds = priceCheckerViewModel.showImages;
-    status = priceCheckerViewModel.status;
-    formattedPrice = priceCheckerViewModel.price;
-    var showReconfigureDialog = priceCheckerViewModel.showReconfigureDialog;
-    if (showReconfigureDialog) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        print('This runs after the first frame is rendered');
-        if (!isDialogShown) {
-          isDialogShown = true;
-          showTextFieldDialogue(context, reConfigForm, reconfigDialogController,
-                  "Server Not Responding enter secret password to reconfigure Price Checker",
-                  title: "Reconfigure",
-                  hintText: "Password",
-                  positiveButtonText: "Re-config",
-                  negativeButtonText: "Cancel")
-              .then(
-            (value) {
-              isDialogShown = false;
-              priceCheckerViewModel.showReconfigureDialog = false;
-           
+    final model = context.watch<PriceCheckerViewModel>();
+    return Scaffold(
+        backgroundColor: checkerCanvas,
+        body: Stack(children: [
+          Listener(
+            onPointerDown: (_) {
+              _model.recordActivity();
+              if (!_dialogOpen) _focusScanner();
             },
-          );
-        }
-      });
-    } else {
-      Navigator.of(context, rootNavigator: true).maybePop();
-    }
-    ;
-
-    return SafeArea(
-      child: SizedBox(
-        width: double.infinity,
-        height: double.infinity,
-        child: Scaffold(
-          body: RefreshIndicator(
-            onRefresh: () =>
-                context.read<PriceCheckerViewModel>().refreshData(),
-            color: Colors.blue,
-            backgroundColor: Colors.white,
-            child: Stack(children: [
-              Container(
-                width: double.infinity,
-                height: double.infinity,
-                decoration: BoxDecoration(
-                    image: DecorationImage(
-                  fit: BoxFit.fill,
-                  image: Image.asset(
-                    ImagesPath.backgroundImage,
-                  ).image,
-                )),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              color: Colors.white,
-                              height: size.height * 0.05,
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceAround,
-                                children: [
-                                  InkWell(
-                                    onDoubleTap: () {
-                                      setState(() {
-                                        showDetails = !showDetails;
-                                      });
-                                      Future.delayed(const Duration(seconds: 3),
-                                          () {
-                                        if (showDetails) {
-                                          setState(() {
-                                            showDetails = false;
-                                          });
-                                        }
-                                      });
-                                    },
-                                    child: Row(
-                                      children: [
-                                        TextWidget(
-                                          txt: "NETWORLD ERP ",
-                                          color: Colors.blue,
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                        TextWidget(
-                                          txt: "(version 5.0566)",
-                                          color: Colors.blue,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-
-                                  // InkWell(
-                                  //              onTap: () => context
-                                  // .read<PriceCheckerViewModel>()
-                                  // .refreshData(),
-                                  //   child: TextWidget(
-                                  //     txt: "Three Star Fashion",
-                                  //     color: Colors.black,
-                                  //     fontSize: 18,
-                                  //     fontWeight: FontWeight.bold,
-                                  //   ),
-                                  // ),
-                                ],
-                              ),
-                            ),
-                          )
-                        ],
-                      ),
-                      SizedBox(
-                        height: 0,
-                        width: 0,
-                        child: TextFieldWidget(
-                          controller: _barcodeController,
-                          hintText: '',
-                          keyboardType: TextInputType.multiline,
-                          autoFocus: true,
-                          focusNode: _barcodeFocusNode,
-                          onChanged: (text) {
-                            Navigator.of(context, rootNavigator: true)
-                                .maybePop();
-                            _sendRequestAndClearText(text);
-                          },
-                        ),
-                      ),
-                      // Padding(
-                      //   padding: const EdgeInsets.all(20),
-                      //   child: Row(
-                      //     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      //     children: [
-                      //       InkWell(
-                      //         onDoubleTap: () {
-                      //           setState(() {
-                      //             showDetails = !showDetails;
-                      //           });
-                      //           Future.delayed(const Duration(seconds: 3), () {
-                      //             if (showDetails) {
-                      //               setState(() {
-                      //                 showDetails = false;
-                      //               });
-                      //             }
-                      //           });
-                      //         },
-                      //         child: FutureBuilder(
-                      //             future: context
-                      //                 .read<PriceCheckerViewModel>()
-                      //                 .fetchCompanyImageStatus(),
-                      //             builder: (context, snapshot) {
-                      //               if (snapshot.connectionState ==
-                      //                   ConnectionState.waiting) {
-                      //                 return Center(
-                      //                   child: CircularProgressIndicator(
-                      //                     color: Colors.white,
-                      //                   ),
-                      //                 );
-                      //               } else if (snapshot.hasData) {
-                      //                 return CustomContainerWidget(
-                      //                   height: size.height * 0.15,
-                      //                   width: size.width * 0.30,
-                      //                   isBackgroundColor: false,
-                      //                   widget: ClipRRect(
-                      //                       borderRadius:
-                      //                           BorderRadius.circular(15),
-                      //                       child: Image.asset(
-                      //                         snapshot.data!,
-                      //                         fit: BoxFit.contain,
-                      //                       )),
-                      //                 );
-                      //               } else {
-                      //                 return SizedBox();
-                      //               }
-                      //             }),
-                      //       ),
-                      //       SizedBox(
-                      //         height: 0,
-                      //         width: 0,
-                      //         child: TextFieldWidget(
-                      //           controller: _barcodeController,
-                      //           hintText: '',
-                      //           keyboardType: TextInputType.multiline,
-                      //           autoFocus: true,
-                      //           focusNode: _barcodeFocusNode,
-                      //           onChanged: (text) {
-                      //             _sendRequestAndClearText(text);
-                      //           },
-                      //         ),
-                      //       ),
-                      //       InkWell(
-                      //         onTap: () => context
-                      //             .read<PriceCheckerViewModel>()
-                      //             .refreshData(),
-                      //         child: CustomContainerWidget(
-                      //           height: size.height * 0.15,
-                      //           width: size.width * 0.25,
-                      //           isBackgroundColor: false,
-                      //           color: Colors.white,
-                      //           widget: ClipRRect(
-                      //               borderRadius: BorderRadius.circular(15),
-                      //               child: Image.network(
-                      //                 ImagesPath.getCustomerImagePath(),
-                      //                 fit: BoxFit.fitHeight,
-                      //               )),
-                      //         ),
-                      //       ),
-                      //     ],
-                      //   ),
-                      // ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: size.height * 0.4,
-                              width: size.width * 0.45,
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  CustomContainerWidget(
-                                    height: size.height * 0.25,
-                                    width: size.width * 0.45,
-                                    alignment: Alignment.bottomCenter,
-                                    widget: barcode.isNotEmpty
-                                        ? Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.start,
-                                            children: [
-                                              BarcodeWidget(
-                                                  data: barcode,
-                                                  code: Barcode.code128()),
-                                              TextWidget(
-                                                txt: barcode,
-                                                fontSize: 20,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.black,
-                                              )
-                                            ],
-                                          )
-                                        : const SizedBox(),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                InkWell(
-                                  onDoubleTap: () {
-                                      setState(() {
-                                        showDetails = !showDetails;
-                                      });
-                                      Future.delayed(const Duration(seconds: 3),
-                                          () {
-                                        if (showDetails) {
-                                          setState(() {
-                                            showDetails = false;
-                                          });
-                                        }
-                                      });
-                                    },
-                                  child: PriceTagContainer(
-                                    height: size.height * 0.6,
-                                    width: size.width * 0.6,
-                                    widget: isLoading
-                                        ? const Center(
-                                            child: CircularProgressIndicator(
-                                              color: Colors.blue,
-                                            ),
-                                          )
-                                        : Container(
-                                            height: size.height * 0.4,
-                                            width: size.width * 0.4,
-                                            //  color: Colors.amber,
-                                            child: Center(
-                                              child: formattedPrice.isEmpty
-                                                  ? const SizedBox()
-                                                  : FittedBox(
-                                                      child: PriceText(
-                                                          formattedPrice),
-                                                    ),
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                TextWidget(
-                                  txt: description,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.red,
-                                )
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(
-                        height: 30,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 20, horizontal: 20),
-                        child: CustomContainerWidget(
-                          height: size.height * 0.1,
-                          width: double.infinity,
-                          alignment: Alignment.centerLeft,
-                          widget: Row(
-                            mainAxisAlignment: MainAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  left: 50,
-                                ),
-                                child: TextWidget(
-                                  txt: productName,
-                                  fontSize: 25,
-                                  fontWeight: FontWeight.bold,
-                                  textAlign: TextAlign.start,
-                                  color: Colors.black,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      // Padding(
-                      //   padding: const EdgeInsets.symmetric(
-                      //       horizontal: 250, vertical: 20),
-                      //   child: CustomContainerWidget(
-                      //     height: size.height * 0.1,
-                      //     width: double.infinity,
-                      //     alignment: Alignment.centerLeft,
-                      //     radius: 35,
-                      //     widget: const Row(
-                      //       mainAxisAlignment: MainAxisAlignment.center,
-                      //       children: [
-                      //         Padding(
-                      //           padding: EdgeInsets.only(
-                      //             left: 50,
-                      //           ),
-                      //           child: TextWidget(
-                      //             txt:
-                      //                 'Check Price here        تحقق من السعر هنا',
-                      //             fontSize: 30,
-                      //             fontWeight: FontWeight.bold,
-                      //             textAlign: TextAlign.start,
-                      //           ),
-                      //         ),
-                      //       ],
-                      //     ),
-                      //   ),
-                      // ),
-                    ],
+            child: RefreshIndicator(
+              onRefresh: _refresh,
+              color: checkerWine,
+              child: PriceCheckerDashboard(
+                logo: AnimatedBuilder(
+                    animation: _logo,
+                    builder: (context, _) {
+                      final logo = _logo.current;
+                      Widget fallback(BuildContext context, Object error,
+                              StackTrace? trace) =>
+                          Image.asset(ImagesPath.networldHomePageLogo,
+                              fit: BoxFit.contain);
+                      return logo.bytes != null
+                          ? Image.memory(logo.bytes!,
+                              fit: BoxFit.contain,
+                              cacheWidth: 512,
+                              gaplessPlayback: true,
+                              errorBuilder: fallback)
+                          : Image.asset(logo.source,
+                              fit: BoxFit.contain, errorBuilder: fallback);
+                    }),
+                onShowStock: _showStock,
+                onRefresh: _refresh,
+                hasProduct:
+                    model.productDetails != null && model.barcode.isNotEmpty,
+                productName: model.productName,
+                description: model.description,
+                barcode: model.barcode,
+                price: model.price,
+                isLoading: (_checking && model.productDetails == null) ||
+                    model.isLoading,
+              ),
+            ),
+          ),
+          if (model.showImages &&
+              !_checking &&
+              !_dialogOpen &&
+              model.advertisements.isNotEmpty)
+            Positioned.fill(
+              child: Listener(
+                onPointerDown: (_) {
+                  _model.recordActivity();
+                  _focusScanner();
+                },
+                child: ColoredBox(
+                  key: const ValueKey('fullscreen-advertisement'),
+                  color: Colors.black,
+                  child: Image.network(
+                    model
+                        .advertisements[model.advertisementIndex %
+                            model.advertisements.length]
+                        .imageUri!,
+                    fit: BoxFit.fill,
+                    errorBuilder: (_, error, trace) => const ColoredBox(
+                        color: checkerCanvas, child: ScanVisual()),
                   ),
                 ),
               ),
-              showDetails
-                  ? CustomDialogue(
-                      showDialog: (value) {
-                        setState(() {
-                          showDetails = value;
-                        });
-                      },
-                    )
-                  : const SizedBox(),
-              showAds
-                  ? imgList != null
-                      ? ImageSliderWidget(
-                          imgList: imgList,
-                        )
-                      : ImageSliderWidget(
-                          imgList: null,
-                        )
-                  : SizedBox(),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _sendRequestAndClearText(String text) async {
-    print('onChanged : -$text-');
-    if (text.endsWith('\n')) {
-      // remove '\n'
-      String filter = text.substring(0, text.length - 1);
-      // update
-      _barcodeController.value = TextEditingValue(
-        text: filter,
-        selection: TextSelection.collapsed(offset: filter.length),
-      );
-
-      /// you can do something
-      context.read<PriceCheckerViewModel>().checkPrice(filter);
-      _barcodeController.text = "";
-    }
-
-    if (showDetails) {
-      setState(() {
-        showDetails = false;
-      });
-    }
-  }
-}
-
-class BarcodeWidget extends StatelessWidget {
-  final String data;
-  final Barcode code;
-
-  const BarcodeWidget({super.key, required this.data, required this.code});
-
-  @override
-  Widget build(BuildContext context) {
-    final svg = code.toSvg(data, width: 800, height: 90, drawText: false);
-    return Container(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: SvgPicture.string(
-          svg,
-          width: 800,
-          height: 90,
-        ),
-      ),
-    );
-  }
-}
-
-class PriceText extends StatelessWidget {
-  final String price;
-
-  PriceText(this.price);
-
-  @override
-  Widget build(BuildContext context) {
-    final parts = price.split('.');
-    final whole = parts[0];
-    final decimal = parts.length > 1 ? parts[1] : '00';
-
-    return RichText(
-      text: TextSpan(
-        children: [
-          TextSpan(
-            text: whole,
-            style: TextStyle(
-              fontSize: 150,
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
             ),
-          ),
-          TextSpan(
-            text: '.$decimal',
-            style: TextStyle(
-              fontSize: 75,
-              color: Colors.white,
-              fontWeight: FontWeight.normal,
-            ),
-          ),
-        ],
-      ),
-    );
+          // The existing scanner wedge writes into this focused field; no on-screen keyboard is needed.
+          Positioned(
+              key: const ValueKey('persistent-scanner-input'),
+              left: 0,
+              top: 0,
+              width: 1,
+              height: 1,
+              child: Opacity(
+                opacity: 0,
+                child: TextField(
+                    key: const ValueKey('barcode-input'),
+                    controller: _barcodeController,
+                    focusNode: _barcodeFocus,
+                    autofocus: true,
+                    keyboardType: TextInputType.none,
+                    maxLines: null,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    onChanged: _barcodeChanged,
+                    onSubmitted: (value) => _lookup(value.trim()),
+                    decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.zero)),
+              )),
+        ]));
   }
 }

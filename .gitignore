@@ -31,6 +31,18 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+/android/local.properties
+/android/key.properties
+*.jks
+*.keystore
+/android/.gradle/
+/android/app/.cxx/
+
+# Local diagnostics, transfer packages and generated preview captures
+/work/
+/test/previews/
+*.apk
+*.aab
 
 # Symbolication related
 app.*.symbols

@@ -1,2 +1,0 @@
-C:/Fakhar/Networld_projects/NETPOS-PRICE-CHECKER/android/app/.cxx/Debug/6la25k43/x86/CMakeFiles/edit_cache.dir
-C:/Fakhar/Networld_projects/NETPOS-PRICE-CHECKER/android/app/.cxx/Debug/6la25k43/x86/CMakeFiles/rebuild_cache.dir

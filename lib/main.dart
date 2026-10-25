@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:netpospricechecker/core/utils/shop_connection_service.dart';
+import 'package:netpospricechecker/view/widgets/price_checker_startup.dart';
+import 'package:netpospricechecker/view/widgets/kiosk_admin_access.dart';
 import 'package:hive_flutter/adapters.dart';
 import 'package:netpospricechecker/app_constants/hive_boxes.dart';
 import 'package:netpospricechecker/core/routes_manager.dart';
@@ -7,18 +11,33 @@ import 'package:netpospricechecker/view_models/price_checker_view_model.dart';
 import 'package:netpospricechecker/view_models/user_validation_view_model.dart';
 import 'package:provider/provider.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  final connection = ShopConnectionService(saveUrl: (url) async {
+    if (!Hive.isBoxOpen(HiveBoxes.urlBox)) {
+      throw StateError('Saved settings are still loading.');
+    }
+    final box = Hive.box(HiveBoxes.urlBox);
+    await box.put(HiveBoxes.urlBoxKey, url);
+    await box.flush();
+  });
+  const MethodChannel('networld/shop_connection')
+      .setMethodCallHandler((call) async {
+    final values = Map<String, dynamic>.from(call.arguments as Map? ?? {});
+    if (call.method == 'test') return connection.test(values);
+    if (call.method == 'save') return connection.save(values);
+    throw MissingPluginException();
+  });
+  runApp(const RestartWidget(
+      child:
+          PriceCheckerStartup(initialize: _initializeStorage, child: MyApp())));
+}
+
+Future<void> _initializeStorage() async {
   await Hive.initFlutter();
   await Hive.openBox(HiveBoxes.authenticationBox);
   await Hive.openBox(HiveBoxes.urlBox);
   await Hive.openBox<String>(HiveBoxes.expiryDateBox);
-    // barcodeFocusNode.addListener(() {
-    //   if (barcodeFocusNode.hasFocus) {
-    //     controllerBarcode.clear();
-    //   }
-    // });
-  runApp(RestartWidget(child: const MyApp()));
 }
 
 class MyApp extends StatelessWidget {
@@ -36,7 +55,10 @@ class MyApp extends StatelessWidget {
         )
       ],
       child: MaterialApp(
-      //  navigatorKey: navigatorKey,
+        builder: (context, child) => KioskAdminAccess(
+          child: child ?? const SizedBox.shrink(),
+        ),
+        //  navigatorKey: navigatorKey,
         title: 'Price Checker',
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),

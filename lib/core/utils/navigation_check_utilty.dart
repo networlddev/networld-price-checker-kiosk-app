@@ -5,11 +5,20 @@ import 'package:netpospricechecker/core/utils/utility.dart';
 class NavigationCheckUtility {
   NavigationCheckUtility._();
 
-  static Pages getNavigationPage()  {
+  static Pages getNavigationPage() {
     var authenticationKey = Hive.box(HiveBoxes.authenticationBox)
         .get(HiveBoxes.authenticationBoxKey);
     var url = Hive.box(HiveBoxes.urlBox).get(HiveBoxes.urlBoxKey);
-    bool hasPassed =  Utility.hasExpiryDatePassed();
+    // Persisted setup is valid only while the operational URL still exists.
+    // Older devices without the flag retain their existing activation routing.
+    if (Hive.box(HiveBoxes.authenticationBox)
+                .get(HiveBoxes.isConfiguredKey, defaultValue: false) ==
+            true &&
+        url is String &&
+        url.isNotEmpty) {
+      return Pages.priceCheckerScreen;
+    }
+    bool hasPassed = Utility.hasExpiryDatePassed();
 
     if (authenticationKey == null || authenticationKey == "") {
       return Pages.userValidationScreen;
@@ -17,7 +26,7 @@ class NavigationCheckUtility {
       return Pages.userValidationScreen;
     } else if (authenticationKey != null &&
         authenticationKey != "" &&
-         hasPassed != true &&
+        hasPassed != true &&
         url == null) {
       return Pages.urlScreen;
     } else if (authenticationKey == null &&

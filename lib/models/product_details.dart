@@ -4,14 +4,16 @@ class ProductDetails {
   double? salesPrice;
   String? description;
 
-  ProductDetails({this.barcode, this.name, this.salesPrice,this.description});
+  ProductDetails({this.barcode, this.name, this.salesPrice, this.description});
 
   ProductDetails.fromJson(dynamic json) {
-    barcode = json['Barcode'];
+    barcode = json['Barcode']?.toString();
     name = json['Name'];
-    salesPrice = json['Sp'];
-   // description =
-   description = json['Description'];
+    salesPrice = json['Sp'] is num
+        ? (json['Sp'] as num).toDouble()
+        : double.tryParse('${json['Sp']}');
+    // description =
+    description = json['Description'];
   }
 
   Map<String, dynamic> toJson() {

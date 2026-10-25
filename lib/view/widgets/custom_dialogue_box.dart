@@ -90,12 +90,12 @@ class _CustomLoadingDialogueState extends State<CustomDialogue> {
                                   color: Colors.black,
                                 ),
                                 TextWidget(
-                                txt: stockDetails.stock > 0 
-                                    ? stockDetails.stock.toString() 
-                                    : 'Null', 
-                                fontSize: 16,
-                                color: stockDetails.stock > 0 ? Colors.black : Colors.red,
-                              ),
+                                  txt: stockDetails.stockDisplay,
+                                  fontSize: 16,
+                                  color: stockDetails.hasPositiveStock
+                                      ? Colors.black
+                                      : Colors.red,
+                                ),
                                 // TextWidget(
                                 //   txt: stockDetails.stock.toString(),
                                 //   fontSize: 16,
@@ -211,7 +211,6 @@ Future showTextFieldDialogue(
               hintText: resolvedHintText,
               obscureText: true,
               maxLines: 1,
-              
               validator: (value) {
                 if (value?.isEmpty ?? true) {
                   return message;
@@ -228,7 +227,7 @@ Future showTextFieldDialogue(
                   buttonTextWidget: TextWidget(
                     txt:
                         hidePostiveButton ? "Okay" : resolvedNegativeButtonText,
-                        color: Colors.white,
+                    color: Colors.white,
                   )),
             ),
             !hidePostiveButton
@@ -236,17 +235,17 @@ Future showTextFieldDialogue(
                     padding: const EdgeInsets.all(4.0),
                     child: ButtonWidget(
                         onPressed: () {
-                           if (key.currentState!.validate()) {
-                if (checkPasswordAndRunLogic(controller.text)) {
-                  Hive.box(HiveBoxes.urlBox).clear();
-                  RestartWidget.restartApp(context);
-                  // Navigator.pop(context);
-                  // restartApp();
-                } else {
-                  ToastUtility.show("Password Incorrect", ToastType.error);
-                }
-              }
-                      
+                          if (key.currentState!.validate()) {
+                            if (checkPasswordAndRunLogic(controller.text)) {
+                              Hive.box(HiveBoxes.urlBox).clear();
+                              RestartWidget.restartApp(context);
+                              // Navigator.pop(context);
+                              // restartApp();
+                            } else {
+                              ToastUtility.show(
+                                  "Password Incorrect", ToastType.error);
+                            }
+                          }
                         },
                         buttonTextWidget: TextWidget(
                           txt: resolvedPositiveButtonText,
@@ -261,20 +260,18 @@ Future showTextFieldDialogue(
   );
 }
 
+bool checkPasswordAndRunLogic(String userInput) {
+  final now = DateTime.now();
+  final day = now.day.toString().padLeft(2, '0'); // e.g. 24
+  final nextMonth = (now.month % 12 + 1).toString().padLeft(2, '0'); // e.g. 07
 
-  bool checkPasswordAndRunLogic(String userInput) {
-    final now = DateTime.now();
-    final day = now.day.toString().padLeft(2, '0'); // e.g. 24
-    final nextMonth =
-        (now.month % 12 + 1).toString().padLeft(2, '0'); // e.g. 07
+  final generatedPassword = '$day$nextMonth'; // e.g. "2407"
 
-    final generatedPassword = '$day$nextMonth'; // e.g. "2407"
-
-    if (userInput == generatedPassword) {
-      print("✅ Password matched. Running secret logic...");
-      return true;
-    } else {
-      print("❌ Incorrect password.");
-      return false;
-    }
+  if (userInput == generatedPassword) {
+    print("✅ Password matched. Running secret logic...");
+    return true;
+  } else {
+    print("❌ Incorrect password.");
+    return false;
   }
+}

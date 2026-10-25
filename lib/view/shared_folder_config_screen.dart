@@ -1,5 +1,3 @@
-import 'dart:developer';
-
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:netpospricechecker/app_constants/hive_boxes.dart';
@@ -25,7 +23,7 @@ class SharedFolderConfigScreen extends StatefulWidget {
 class _SharedFolderConfigScreenState extends State<SharedFolderConfigScreen> {
   final TextEditingController _baseUrlController = TextEditingController();
 
-  final TextEditingController _portController  = TextEditingController();
+  final TextEditingController _portController = TextEditingController();
 
   final TextEditingController _sharedFolderController = TextEditingController();
 
@@ -115,7 +113,7 @@ class _SharedFolderConfigScreenState extends State<SharedFolderConfigScreen> {
                             key: _formKey,
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
-                            //  crossAxisAlignment: CrossAxisAlignment.stretch,
+                              //  crossAxisAlignment: CrossAxisAlignment.stretch,
                               mainAxisSize: MainAxisSize.max,
                               children: [
                                 SizedBox(
@@ -138,19 +136,21 @@ class _SharedFolderConfigScreenState extends State<SharedFolderConfigScreen> {
                                             hintColor: Colors.grey.shade700,
                                             hintText:
                                                 '(192.XXX.X.XX)/(www.your-domain.com)',
-                                            validator: (value) => ValidationUtils
-                                                .validateEmptyTextField(value),
+                                            validator: (value) =>
+                                                ValidationUtils
+                                                    .validateEmptyTextField(
+                                                        value),
                                           ),
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                                 SizedBox(
+                                SizedBox(
                                   width: size.width / 2,
-                                   child: Row(
+                                  child: Row(
                                     children: [
-                                       const SizedBox(
+                                      const SizedBox(
                                         height: 20,
                                         width: 110,
                                         child: Center(
@@ -164,17 +164,17 @@ class _SharedFolderConfigScreenState extends State<SharedFolderConfigScreen> {
                                           child: TextFieldWidget(
                                             controller: _portController,
                                             hintColor: Colors.grey.shade700,
-                                            
-                                            hintText:
-                                                'Port(0000)',
-                                            validator: (value) => ValidationUtils
-                                                .validateEmptyTextField(value),
+                                            hintText: 'Port(0000)',
+                                            validator: (value) =>
+                                                ValidationUtils
+                                                    .validateEmptyTextField(
+                                                        value),
                                           ),
                                         ),
                                       ),
                                     ],
-                                                                   ),
-                                 ),
+                                  ),
+                                ),
                                 // Row(
                                 //   children: [
                                 //     const SizedBox(
@@ -276,31 +276,42 @@ class _SharedFolderConfigScreenState extends State<SharedFolderConfigScreen> {
                                         child: SizedBox(
                                           width: 250,
                                           child: ButtonWidget(
-                                            onPressed: () async {
+                                              onPressed: () async {
+                                                if (_formKey.currentState!
+                                                    .validate()) {
+                                                  String fullUrl =
+                                                      "${_baseUrlController.text.trim()}:${_portController.text.trim()}";
 
-                                              if (_formKey.currentState!.validate()) {
-                                            
-                                                String fullUrl = "${_baseUrlController.text.trim()}:${_portController.text.trim()}";
+                                                  bool isUrlValid = await context
+                                                      .read<
+                                                          UserValidationViewModel>()
+                                                      .validateBaseUrl(fullUrl);
 
-                                                bool isUrlValid = await context.read<UserValidationViewModel>().validateBaseUrl(fullUrl);
+                                                  if (isUrlValid &&
+                                                      context.mounted) {
+                                                    final box = Hive.box(
+                                                        HiveBoxes
+                                                            .authenticationBox);
 
-                                                if (isUrlValid && context.mounted) {
+                                                    await box.put(
+                                                        HiveBoxes
+                                                            .isConfiguredKey,
+                                                        true);
+                                                    await box.put(
+                                                        HiveBoxes.urlBoxKey,
+                                                        fullUrl);
 
-                                                  final box = Hive.box(HiveBoxes.authenticationBox);
-
-                                                  await box.put(HiveBoxes.isConfiguredKey, true);
-                                                  await box.put(HiveBoxes.urlBoxKey, fullUrl);
-
-
-
-                                                  Navigator.pushNamedAndRemoveUntil(
-                                                    context,
-                                                    Routes.priceCheckerScreen,
-                                                    (route) => false,
-                                                  );
-                                                } 
-                                              }
-                                            },
+                                                    if (!context.mounted)
+                                                      return;
+                                                    Navigator
+                                                        .pushNamedAndRemoveUntil(
+                                                      context,
+                                                      Routes.priceCheckerScreen,
+                                                      (route) => false,
+                                                    );
+                                                  }
+                                                }
+                                              },
                                               // onPressed: () async {
                                               //   if (_formKey.currentState!
                                               //       .validate()) {
@@ -326,8 +337,10 @@ class _SharedFolderConfigScreenState extends State<SharedFolderConfigScreen> {
                                               //     }
                                               //   }
                                               // },
-                                              buttonTextWidget: const TextWidget(
-                                                txt: AppConstantsStrings.textSave,
+                                              buttonTextWidget:
+                                                  const TextWidget(
+                                                txt: AppConstantsStrings
+                                                    .textSave,
                                                 color: Colors.white,
                                               )),
                                         ),
@@ -338,7 +351,8 @@ class _SharedFolderConfigScreenState extends State<SharedFolderConfigScreen> {
                                           width: 250,
                                           child: ButtonWidget(
                                               onPressed: () {},
-                                              buttonTextWidget: const TextWidget(
+                                              buttonTextWidget:
+                                                  const TextWidget(
                                                 txt: AppConstantsStrings
                                                     .textKeyBoard,
                                                 color: Colors.white,

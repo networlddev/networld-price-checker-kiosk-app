@@ -43,37 +43,38 @@ class UserValidationScreen extends StatelessWidget {
             image: Image.asset(
               ImagesPath.backgroundImage,
               fit: BoxFit.fill,
-              color:const Color(0xFF1C1568),
+              color: const Color(0xFF1C1568),
             ).image,
           )),
           child: isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(color: Colors.white,),
-                  )
-                : SingleChildScrollView(
-            child: Column(
+              ? const Center(
+                  child: CircularProgressIndicator(
+                    color: Colors.white,
+                  ),
+                )
+              : SingleChildScrollView(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       SizedBox(
                         height: size.height * 0.2,
-                        child:  Row(
+                        child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                             CustomContainerWidget(
-                          height: size.height * 0.15,
-                          width: size.width * 0.25,
-                          isBackgroundColor: false,
-                          widget: ClipRRect(
-                              borderRadius: BorderRadius.circular(15),
-                              child: Image.asset(
-                                ImagesPath.networldLogoImage,
-                                fit: BoxFit.fill,
-                              )),
-                        ),
+                            CustomContainerWidget(
+                              height: size.height * 0.15,
+                              width: size.width * 0.25,
+                              isBackgroundColor: false,
+                              widget: ClipRRect(
+                                  borderRadius: BorderRadius.circular(15),
+                                  child: Image.asset(
+                                    ImagesPath.networldLogoImage,
+                                    fit: BoxFit.fill,
+                                  )),
+                            ),
                           ],
                         ),
                       ),
-                    
                       SizedBox(
                         //    height: size.height * 0.9,
                         width: double.infinity,
@@ -102,7 +103,7 @@ class UserValidationScreen extends StatelessWidget {
                                           hintText: '',
                                           validator: (value) => ValidationUtils
                                               .validateEmptyTextField(value),
-                                              keyboardType: TextInputType.number,
+                                          keyboardType: TextInputType.number,
                                         ),
                                       ),
                                     ),
@@ -210,33 +211,33 @@ class UserValidationScreen extends StatelessWidget {
                                         width: 200,
                                         child: GestureDetector(
                                           onLongPress: () {
-                                            
-                                             bool isValid = context
-                                              .read<UserValidationViewModel>()
-                                              .validateDoubleTapNavigation(
-                                                _companyCodeField.text.trim(),
-                                                _companyNameField.text.trim(),
-                                              );
-                                          
-                                          if (isValid) {
-                                            if (context.mounted) {
-                                              Navigator.pushNamed(
-                                                context,
-                                                Routes.sharedFolderConfigScreen,
+                                            bool isValid = context
+                                                .read<UserValidationViewModel>()
+                                                .validateDoubleTapNavigation(
+                                                  _companyCodeField.text.trim(),
+                                                  _companyNameField.text.trim(),
+                                                );
+
+                                            if (isValid) {
+                                              if (context.mounted) {
+                                                Navigator.pushNamed(
+                                                  context,
+                                                  Routes
+                                                      .sharedFolderConfigScreen,
+                                                );
+                                              }
+                                            } else {
+                                              ToastUtility.show(
+                                                "Invalid company code or name",
+                                                ToastType.error,
                                               );
                                             }
-                                          } else {
-                                            ToastUtility.show(
-                                              "Invalid company code or name",
-                                              ToastType.error,
-                                            );
-                                          }
-                                          
                                           },
                                           child: ButtonWidget(
                                             onPressed: () async {
-                                              log("fetch key on tap detected!"); 
-                                              if (_formKey.currentState! .validate()) {
+                                              log("fetch key on tap detected!");
+                                              if (_formKey.currentState!
+                                                  .validate()) {
                                                 bool isKeyFetched = await context
                                                     .read<
                                                         UserValidationViewModel>()
@@ -254,8 +255,6 @@ class UserValidationScreen extends StatelessWidget {
                                                 }
                                               }
                                             },
-                                           
-                                          
                                             buttonTextWidget: const TextWidget(
                                               txt: AppConstantsStrings
                                                   .textFetchKey,
@@ -266,7 +265,6 @@ class UserValidationScreen extends StatelessWidget {
                                         ),
                                       ),
                                     ),
-                                    
                                     Padding(
                                       padding: const EdgeInsets.all(8.0),
                                       child: SizedBox(
@@ -289,7 +287,7 @@ class UserValidationScreen extends StatelessWidget {
                       )
                     ],
                   ),
-          ),
+                ),
         ),
       ),
     );

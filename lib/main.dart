@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:netpospricechecker/core/utils/provisioning_setup.dart';
 import 'package:netpospricechecker/core/utils/shop_connection_service.dart';
 import 'package:netpospricechecker/view/widgets/price_checker_startup.dart';
 import 'package:netpospricechecker/view/widgets/kiosk_admin_access.dart';
@@ -38,6 +41,19 @@ Future<void> _initializeStorage() async {
   await Hive.openBox(HiveBoxes.authenticationBox);
   await Hive.openBox(HiveBoxes.urlBox);
   await Hive.openBox<String>(HiveBoxes.expiryDateBox);
+  if (Platform.isAndroid) {
+    await ProvisioningSetup(
+      checkShop: UserValidationViewModel().checkShopBaseUri,
+      saveConfiguration: (url) async {
+        final urlBox = Hive.box(HiveBoxes.urlBox);
+        final authBox = Hive.box(HiveBoxes.authenticationBox);
+        await urlBox.put(HiveBoxes.urlBoxKey, url.toString());
+        await authBox.put(HiveBoxes.isConfiguredKey, true);
+        await urlBox.flush();
+        await authBox.flush();
+      },
+    ).applyPending();
+  }
 }
 
 class MyApp extends StatelessWidget {

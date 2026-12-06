@@ -61,8 +61,9 @@ class APIService {
         'Content-type': 'application/json',
         'Accept': '*/*',
       };
-      final response =
-          await http.post(url, headers: header, body: json.encode(body));
+      final response = await http
+          .post(url, headers: header, body: json.encode(body))
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode == 200 ||
           response.statusCode == 201 ||
           response.statusCode == 500) {

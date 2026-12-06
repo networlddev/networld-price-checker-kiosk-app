@@ -9,6 +9,7 @@ import 'package:netpospricechecker/core/utils/toast_utility.dart';
 import 'package:netpospricechecker/core/utils/validation_utils.dart';
 import 'package:netpospricechecker/view/widgets/button_widget.dart';
 import 'package:netpospricechecker/view/widgets/price_checker_container_widget.dart';
+import 'package:netpospricechecker/view/widgets/setup_qr_button.dart';
 import 'package:netpospricechecker/view/widgets/text_widget.dart';
 import 'package:netpospricechecker/view/widgets/textfield_widget.dart';
 import 'package:netpospricechecker/view_models/user_validation_view_model.dart';
@@ -75,6 +76,7 @@ class UserValidationScreen extends StatelessWidget {
                           ],
                         ),
                       ),
+                      const SetupQrButton(),
                       SizedBox(
                         //    height: size.height * 0.9,
                         width: double.infinity,
@@ -84,51 +86,63 @@ class UserValidationScreen extends StatelessWidget {
                             children: [
                               Form(
                                 key: _formKey,
-                                child: Row(
-                                  children: [
+                                child:
+                                    LayoutBuilder(builder: (context, bounds) {
+                                  final codeField = TextFieldWidget(
+                                    controller: _companyCodeField,
+                                    hintText: '',
+                                    validator:
+                                        ValidationUtils.validateEmptyTextField,
+                                    keyboardType: TextInputType.number,
+                                  );
+                                  final nameField = TextFieldWidget(
+                                    controller: _companyNameField,
+                                    hintText: '',
+                                    validator:
+                                        ValidationUtils.validateEmptyTextField,
+                                  );
+                                  if (bounds.maxWidth < 600) {
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        const TextWidget(
+                                            txt: AppConstantsStrings
+                                                .textCompanyCode),
+                                        Padding(
+                                            padding: const EdgeInsets.all(8),
+                                            child: codeField),
+                                        const TextWidget(
+                                            txt: AppConstantsStrings
+                                                .textCompanyName),
+                                        Padding(
+                                            padding: const EdgeInsets.all(8),
+                                            child: nameField),
+                                      ],
+                                    );
+                                  }
+                                  return Row(children: [
                                     const SizedBox(
-                                      height: 20,
-                                      width: 110,
-                                      child: Center(
-                                          child: TextWidget(
-                                              txt: AppConstantsStrings
-                                                  .textCompanyCode)),
-                                    ),
+                                        width: 110,
+                                        child: TextWidget(
+                                            txt: AppConstantsStrings
+                                                .textCompanyCode)),
                                     Expanded(
-                                      flex: 1,
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(8.0),
-                                        child: TextFieldWidget(
-                                          controller: _companyCodeField,
-                                          hintText: '',
-                                          validator: (value) => ValidationUtils
-                                              .validateEmptyTextField(value),
-                                          keyboardType: TextInputType.number,
-                                        ),
-                                      ),
-                                    ),
+                                        child: Padding(
+                                            padding: const EdgeInsets.all(8),
+                                            child: codeField)),
                                     const SizedBox(
-                                      height: 20,
-                                      width: 110,
-                                      child: Center(
-                                          child: TextWidget(
-                                              txt: AppConstantsStrings
-                                                  .textCompanyName)),
-                                    ),
+                                        width: 110,
+                                        child: TextWidget(
+                                            txt: AppConstantsStrings
+                                                .textCompanyName)),
                                     Expanded(
-                                      flex: 6,
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(8.0),
-                                        child: TextFieldWidget(
-                                          controller: _companyNameField,
-                                          hintText: '',
-                                          validator: (value) => ValidationUtils
-                                              .validateEmptyTextField(value),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                        flex: 6,
+                                        child: Padding(
+                                            padding: const EdgeInsets.all(8),
+                                            child: nameField)),
+                                  ]);
+                                }),
                               ),
                               Padding(
                                 padding: const EdgeInsets.all(15.0),
@@ -173,10 +187,8 @@ class UserValidationScreen extends StatelessWidget {
                               ),
                               Padding(
                                 padding: const EdgeInsets.all(15.0),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceAround,
-                                  // mainAxisAlignment: MainAxisAlignment.end,
+                                child: Wrap(
+                                  alignment: WrapAlignment.center,
                                   children: [
                                     Padding(
                                       padding: const EdgeInsets.all(8.0),

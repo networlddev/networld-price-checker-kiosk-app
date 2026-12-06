@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <domain-config cleartextTrafficPermitted="false">
+    <!-- Shop servers are configured by IP/host and commonly use HTTP. -->
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">192.168.3.246</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/networld_staging" />
+        </trust-anchors>
+    </domain-config>
+    <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="false">networld-tech</domain>
         <trust-anchors>
             <certificates src="system" />

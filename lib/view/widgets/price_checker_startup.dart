@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:netpospricechecker/core/utils/setup_qr.dart';
 import 'kiosk_admin_access.dart';
 
 /// Draw a focusable startup screen before opening device storage.
@@ -13,6 +14,7 @@ class PriceCheckerStartup extends StatefulWidget {
 
 class _PriceCheckerStartupState extends State<PriceCheckerStartup> {
   bool _ready = false, _failed = false, _loading = false;
+  String? _failureMessage;
   @override
   void initState() {
     super.initState();
@@ -24,6 +26,7 @@ class _PriceCheckerStartupState extends State<PriceCheckerStartup> {
     setState(() {
       _failed = false;
       _loading = true;
+      _failureMessage = null;
     });
     try {
       await widget.initialize();
@@ -40,6 +43,7 @@ class _PriceCheckerStartupState extends State<PriceCheckerStartup> {
         setState(() {
           _failed = true;
           _loading = false;
+          _failureMessage = error is SetupQrException ? error.message : null;
         });
       }
     }
@@ -70,7 +74,8 @@ class _PriceCheckerStartupState extends State<PriceCheckerStartup> {
                     const SizedBox(height: 16),
                     Text(
                         _failed
-                            ? 'Saved settings could not be opened. Retry or contact Networld support.'
+                            ? (_failureMessage ??
+                                'Saved settings could not be opened. Retry or contact Networld support.')
                             : 'Starting price checker…',
                         textAlign: TextAlign.center),
                     if (_failed)

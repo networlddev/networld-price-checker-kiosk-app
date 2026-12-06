@@ -5,6 +5,8 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.os.SystemClock
 import android.os.UserManager
@@ -12,7 +14,6 @@ import android.provider.Settings
 import android.text.InputType
 import android.text.Editable
 import android.text.TextWatcher
-import android.util.Base64
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -27,10 +28,6 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.security.MessageDigest
-import java.security.SecureRandom
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 
 class MainActivity : FlutterActivity() {
     private val policy get() = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
@@ -121,7 +118,65 @@ class MainActivity : FlutterActivity() {
                     }.toMap()
                     showAdmin()
                     result.success(null)
+                } else if (call.method == "preferredCameraFacing") {
+                    try {
+                        val cameras = getSystemService(CAMERA_SERVICE) as CameraManager
+                        val facings = cameras.cameraIdList.mapNotNull { id ->
+                            cameras.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING)
+                        }
+                        result.success(when {
+                            facings.contains(CameraCharacteristics.LENS_FACING_BACK) -> "back"
+                            facings.contains(CameraCharacteristics.LENS_FACING_FRONT) -> "front"
+                            else -> "none"
+                        })
+                    } catch (error: Exception) {
+                        result.error("CAMERA_CHECK_FAILED", error.message, null)
+                    }
+                } else if (call.method == "canEnableFromQr") {
+                    val secret = call.argument<String>("kioskPassword")
+                    result.success(owner && secret != null && KioskCredentials.validPassword(secret) &&
+                        (!KioskCredentials.hasPassword(this) || KioskCredentials.verify(this, secret)))
+                } else if (call.method == "isDeviceOwner") {
+                    result.success(owner)
+                } else if (call.method == "enableFromQr") {
+                    val secret = call.argument<String>("kioskPassword")
+                    val url = call.argument<String>("shopUrl")
+                    if (!owner) {
+                        result.error("NOT_DEVICE_OWNER", "This app has not been enrolled as Device Owner.", null)
+                    } else if (secret == null || !KioskCredentials.validPassword(secret) || url == null ||
+                        !ProvisioningStore.validShopUrl(url)) {
+                        result.error("INVALID_QR", "The kiosk QR has invalid setup details.", null)
+                    } else if (KioskCredentials.hasPassword(this) &&
+                        !KioskCredentials.verify(this, secret)) {
+                        result.error("PASSWORD_MISMATCH", "This device already has a different maintenance password.", null)
+                    } else if (activationInProgress) {
+                        result.error("KIOSK_BUSY", "Kiosk setup is already in progress.", null)
+                    } else {
+                        try {
+                            if (!KioskCredentials.hasPassword(this)) KioskCredentials.store(this, secret)
+                            check(ProvisioningStore.markConfiguredFromQr(this, url)) { "Could not save kiosk setup" }
+                            lockKiosk(
+                                onLocked = { result.success(true) },
+                                onError = { error -> result.error("KIOSK_FAILED", error.message, null) }
+                            )
+                        } catch (error: Exception) {
+                            result.error("KIOSK_FAILED", error.message, null)
+                        }
+                    }
                 } else result.notImplemented()
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "networld/provisioning")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getPending" -> result.success(ProvisioningStore.pending(this))
+                    "markConfigured" -> {
+                        val url = call.argument<String>("shopUrl")
+                        val saved = owner && url != null && ProvisioningStore.markConfigured(this, url)
+                        result.success(saved)
+                        if (saved) window.decorView.postDelayed({ showProvisioningKioskSetup() }, 500)
+                    }
+                    else -> result.notImplemented()
+                }
             }
     }
 
@@ -133,6 +188,7 @@ class MainActivity : FlutterActivity() {
         restoredThisResume = false
         showUpdateResult()
         scheduleKioskRestore()
+        window.decorView.postDelayed({ showProvisioningKioskSetup() }, 500)
     }
 
     override fun onPause() {
@@ -161,7 +217,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun lockKiosk(onLocked: () -> Unit = {}) {
+    private fun lockKiosk(onLocked: () -> Unit = {}, onError: ((Exception) -> Unit)? = null) {
         if (activationInProgress) return
         activationInProgress = true
         val wasEnabled = enabled
@@ -172,6 +228,7 @@ class MainActivity : FlutterActivity() {
         fun fail(error: Exception) {
             activationInProgress = false
             android.util.Log.e("NetworldKiosk", "Activation failed while $stage", error)
+            onError?.invoke(error)
             if (!wasEnabled) {
                 prefs.edit().putBoolean("enabled", false).commit()
                 restrictions.forEach {
@@ -260,18 +317,15 @@ class MainActivity : FlutterActivity() {
             Toast.makeText(this, "Networld kiosk requires Android 7 or later", Toast.LENGTH_LONG).show()
             return
         }
-        if (!owner) {
-            adminOpen = true
-            val dialog = AlertDialog.Builder(this).setTitle("Networld device setup")
-                .setMessage("This device is not enrolled as Device Owner. Kiosk protection is unavailable. Follow the Networld device setup guide first.")
-                .setPositiveButton("OK", null).create()
-            adminDialog = dialog
-            dialog.setCanceledOnTouchOutside(false)
-            dialog.setOnDismissListener { adminOpen = false }
-            dialog.show()
-            return
-        }
         passwordDialog(!prefs.contains("hash"))
+    }
+
+    private fun showProvisioningKioskSetup() {
+        if (!owner || !ProvisioningStore.isConfigured(this) || enabled ||
+            !activityResumed || !flutterFrameDisplayed || adminOpen || maintenance ||
+            isFinishing || isDestroyed || activationInProgress) return
+        if (prefs.contains("hash")) guarded { lockKiosk() }
+        else passwordDialog(true)
     }
 
     private fun passwordField(hint: String) = EditText(this).apply {
@@ -285,7 +339,7 @@ class MainActivity : FlutterActivity() {
 
     private fun passwordDialog(setup: Boolean) {
         adminOpen = true
-        val password = passwordField(if (setup) "New password (8 characters)" else "Networld password")
+        val password = passwordField(if (setup) "New password (8 to 64 characters)" else "Networld password")
         val confirmation = passwordField("Confirm password")
         val fields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -305,8 +359,8 @@ class MainActivity : FlutterActivity() {
             dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val secret = password.text.toString()
-                if (setup && (secret.length != 8 || secret != confirmation.text.toString())) {
-                    password.error = "Use exactly 8 characters and matching confirmation"
+                if (setup && (!KioskCredentials.validPassword(secret) || secret != confirmation.text.toString())) {
+                    password.error = "Use 8 to 64 characters and matching confirmation"
                     return@setOnClickListener
                 }
                 val now = SystemClock.elapsedRealtime()
@@ -322,7 +376,8 @@ class MainActivity : FlutterActivity() {
                 button.isEnabled = false
                 Thread {
                     try {
-                        val accepted = if (setup) { storePassword(secret); true } else verify(secret)
+                        val accepted = if (setup) { KioskCredentials.store(this, secret); true }
+                            else KioskCredentials.verify(this, secret)
                         if (!setup) {
                             val failures = if (accepted) 0 else prefs.getInt("failures", 0) + 1
                             prefs.edit().putInt("failures", failures)
@@ -334,7 +389,12 @@ class MainActivity : FlutterActivity() {
                             button.isEnabled = true
                             password.text.clear()
                             confirmation.text.clear()
-                            if (accepted) { dialog.dismiss(); showActions() }
+                            if (accepted) {
+                                dialog.dismiss()
+                                if (setup && owner && ProvisioningStore.isConfigured(this@MainActivity)) {
+                                    window.decorView.post { showProvisioningKioskSetup() }
+                                } else showActions()
+                            }
                             else password.error = "Incorrect password"
                         }
                     } catch (e: Exception) {
@@ -344,24 +404,6 @@ class MainActivity : FlutterActivity() {
             }
         }
         dialog.show()
-    }
-
-    private fun derive(secret: String, salt: ByteArray): ByteArray {
-        val spec = PBEKeySpec(secret.toCharArray(), salt, 210000, 256)
-        return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded }
-        finally { spec.clearPassword() }
-    }
-
-    private fun storePassword(secret: String) {
-        val salt = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        check(prefs.edit().putString("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-            .putString("hash", Base64.encodeToString(derive(secret, salt), Base64.NO_WRAP)).commit())
-    }
-
-    private fun verify(secret: String): Boolean {
-        val salt = Base64.decode(prefs.getString("salt", ""), Base64.NO_WRAP)
-        val expected = Base64.decode(prefs.getString("hash", ""), Base64.NO_WRAP)
-        return MessageDigest.isEqual(expected, derive(secret, salt))
     }
 
     private fun showShopConnection() {
@@ -523,6 +565,10 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun showActions() {
+        if (!owner) {
+            showStandardDeviceActions()
+            return
+        }
         adminOpen = true
         val actions = arrayOf("Enable / resume kiosk", "Exit to device settings for maintenance", "Change admin password", "Check for updates", "Configure update server", "Shop connection (view / change)")
         val dialog = AlertDialog.Builder(this).setTitle("Networld maintenance")
@@ -547,6 +593,60 @@ class MainActivity : FlutterActivity() {
                     5 -> window.decorView.post {
                         if (activityResumed && !maintenance && !isFinishing && !isDestroyed) showShopConnection()
                     }
+                }
+            }.setNegativeButton("Cancel", null).create()
+        adminDialog = dialog
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.setOnDismissListener { adminOpen = false }
+        dialog.show()
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.window?.decorView?.postDelayed({ if (dialog.isShowing) dialog.dismiss() }, 60000)
+    }
+
+    private fun showStandardDeviceActions() {
+        adminOpen = true
+        val managedByAnotherAdmin = policy.isLockTaskPermitted(packageName)
+        val actions = arrayOf(
+            if (managedByAnotherAdmin) "Start managed kiosk (device manager approved)"
+                else "Start screen pinning (user can exit)",
+            "Stop kiosk / screen pinning",
+            "Change admin password",
+            "Check for updates",
+            "Configure update server",
+            "Shop connection (view / change)",
+            "Open Android security settings"
+        )
+        val title = if (managedByAnotherAdmin) "Networld managed kiosk"
+            else "Networld screen pinning (can be exited)"
+        val dialog = AlertDialog.Builder(this).setTitle(title)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> window.decorView.post {
+                        guarded {
+                            val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+                            if (manager.lockTaskModeState == android.app.ActivityManager.LOCK_TASK_MODE_NONE) {
+                                if (!managedByAnotherAdmin) {
+                                    Toast.makeText(this, "Confirm screen pinning in Android to continue", Toast.LENGTH_LONG).show()
+                                }
+                                startLockTask()
+                            } else {
+                                Toast.makeText(this, "Kiosk or screen pinning is already active", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                    1 -> guarded {
+                        val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+                        if (manager.lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE) {
+                            stopLockTask()
+                        }
+                    }
+                    2 -> passwordDialog(true)
+                    3 -> updates().checkUpdates()
+                    4 -> updates().configure()
+                    5 -> window.decorView.post {
+                        if (activityResumed && !maintenance && !isFinishing && !isDestroyed) showShopConnection()
+                    }
+                    6 -> startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
                 }
             }.setNegativeButton("Cancel", null).create()
         adminDialog = dialog
